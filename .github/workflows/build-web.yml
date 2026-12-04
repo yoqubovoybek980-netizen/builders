@@ -1,0 +1,49 @@
+name: Build Flutter web
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'taxi_app/lib/**'
+      - 'taxi_app/pubspec.yaml'
+      - 'taxi_app/web_overrides/**'
+      - '.github/workflows/build-web.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Build web
+        working-directory: taxi_app
+        run: |
+          cp -r lib /tmp/lib_backup
+          cp pubspec.yaml /tmp/pubspec_backup.yaml
+          flutter create --platforms web .
+          rm -rf lib && cp -r /tmp/lib_backup lib
+          cp /tmp/pubspec_backup.yaml pubspec.yaml
+          cp web_overrides/manifest.json web/manifest.json
+          flutter pub get
+          flutter build web --release --dart-define=API_BASE_URL=/api
+
+      - name: Commit build
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -f taxi_app/build/web
+          if git diff --cached --quiet; then
+            echo "O'zgarish yo'q"
+          else
+            git commit -m "Build Flutter web"
+            git push
+          fi

@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<title>Operator Panel</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+  * { box-sizing: border-box; font-family: Arial, sans-serif; }
+  body { margin: 0; background: #f5f5f5; }
+  header { background: #f5a623; padding: 15px 20px; display: flex; justify-content: space-between; align-items: center; }
+  header h2 { margin: 0; }
+  header button { padding: 8px 16px; border: none; border-radius: 6px; cursor: pointer; background: white; }
+  .container { padding: 20px; max-width: 1100px; margin: 0 auto; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .section { background: white; border-radius: 10px; padding: 18px; margin-bottom: 20px; box-shadow: 0 1px 4px rgba(0,0,0,0.1); }
+  input, select { width: 100%; padding: 9px; margin: 6px 0; border: 1px solid #ccc; border-radius: 6px; }
+  button.primary { width: 100%; padding: 11px; background: #f5a623; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; margin-top: 8px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 8px; border-bottom: 1px solid #eee; font-size: 13px; }
+  .status { padding: 3px 8px; border-radius: 6px; font-size: 11px; color: white; }
+  .pending { background: #e67e22; }
+  .accepted { background: #3498db; }
+  .ongoing { background: #9b59b6; }
+  .btn-small { padding: 4px 10px; border: none; border-radius: 6px; cursor: pointer; font-size: 12px; background: #f5a623; }
+  .msg { font-size: 13px; margin-top: 6px; }
+  .driver-select { display: flex; gap: 6px; }
+  .driver-select select { flex: 1; }
+  #map { height: 300px; border-radius: 8px; margin-bottom: 10px; }
+  .mode-buttons { display: flex; gap: 8px; margin-bottom: 10px; }
+  .mode-btn { flex: 1; padding: 8px; border: 2px solid #ccc; border-radius: 6px; background: white; cursor: pointer; text-align: center; }
+  .mode-btn.active-pickup { border-color: #e74c3c; background: #fdecea; }
+  .mode-btn.active-dest { border-color: #27ae60; background: #eafaf1; }
+  .coord-display { font-size: 12px; color: #666; margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h2>📞 Operator Panel</h2>
+  <button onclick="logout()">Chiqish</button>
+</header>
+
+<div class="container">
+  <div class="grid">
+    <div class="section">
+      <h3>Qo'ng'iroq orqali buyurtma yaratish</h3>
+      <input type="text" id="riderPhone" placeholder="Yo'lovchi telefon raqami">
+
+      <div style="display:flex; gap:6px; margin-bottom:8px;">
+        <input type="text" id="searchInput" placeholder="Manzil qidirish..." style="flex:1; margin:0;">
+        <button onclick="searchAddress()" style="padding:0 16px; background:#f5a623; border:none; border-radius:6px; cursor:pointer;">🔍</button>
+      </div>
+
+      <div class="mode-buttons">
+        <div class="mode-btn active-pickup" id="btnPickup" onclick="setMode('pickup')">📍 Qayerdan (bosilgan)</div>
+        <div class="mode-btn" id="btnDest" onclick="setMode('destination')">🚩 Qayerga</div>
+      </div>
+
+      <div id="map"></div>
+      <div class="coord-display" id="coordDisplay">Xaritada "Qayerdan" nuqtasini bosing</div>
+
+      <input type="text" id="pickupText" placeholder="Qayerdan (manzil nomi, ixtiyoriy)">
+      <input type="text" id="destText" placeholder="Qayerga (manzil nomi, ixtiyoriy)">
+
+      <button class="primary" onclick="createRide()">Buyurtma yaratish</button>
+      <div class="msg" id="createMsg"></div>
+    </div>
+
+    <div class="section">
+      <h3>Bo'sh haydovchilar</h3>
+      <table>
+        <thead><tr><th>Ism</th><th>Telefon</th><th>Mashina</th><th>Online</th></tr></thead>
+        <tbody id="driversTable"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="section">
+    <h3>Barcha foydalanuvchilar (online holati)</h3>
+    <table>
+      <thead><tr><th>Ism</th><th>Telefon</th><th>Rol</th><th>Mashina</th><th>Online</th></tr></thead>
+      <tbody id="allUsersTable"></tbody>
+    </table>
+  </div>
+
+  <div class="section">
+    <h3>Faol buyurtmalar</h3>
+    <table>
+      <thead>
+        <tr><th>Yo'lovchi</th><th>Qayerdan</th><th>Qayerga</th><th>Narx</th><th>Holat</th><th>Haydovchi</th></tr>
+      </thead>
+      <tbody id="ridesTable"></tbody>
+    </table>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const token = localStorage.getItem('token');
+const role = localStorage.getItem('role');
+if (!token || (role !== 'operator' && role !== 'admin')) {
+  window.location.href = '/admin/index.html';
+}
+
+function logout() {
+  localStorage.clear();
+  window.location.href = '/admin/index.html';
+}
+
+let availableDrivers = [];
+let currentMode = 'pickup';
+let pickupCoord = null;
+let destCoord = null;
+let pickupMarker = null;
+let destMarker = null;
+
+const map = L.map('map').setView([39.7691, 64.4207], 12);
+L.tileLayer('https://tile.openstreetmap.de/{z}/{x}/{y}.png', {
+  attribution: '&copy; OpenStreetMap contributors',
+  maxZoom: 19
+}).addTo(map);
+
+map.on('click', function(e) {
+  const { lat, lng } = e.latlng;
+  if (currentMode === 'pickup') {
+    pickupCoord = { lat, lng };
+    if (pickupMarker) map.removeLayer(pickupMarker);
+    pickupMarker = L.marker([lat, lng], { icon: redIcon() }).addTo(map);
+  } else {
+    destCoord = { lat, lng };
+    if (destMarker) map.removeLayer(destMarker);
+    destMarker = L.marker([lat, lng], { icon: greenIcon() }).addTo(map);
+  }
+  updateCoordDisplay();
+});
+
+function redIcon() {
+  return L.divIcon({ className: '', html: '<div style="background:#e74c3c;width:16px;height:16px;border-radius:50%;border:2px solid white;"></div>', iconSize: [16,16] });
+}
+function greenIcon() {
+  return L.divIcon({ className: '', html: '<div style="background:#27ae60;width:16px;height:16px;border-radius:50%;border:2px solid white;"></div>', iconSize: [16,16] });
+}
+
+async function searchAddress() {
+  const query = document.getElementById('searchInput').value.trim();
+  if (!query) return;
+
+  try {
+    const res = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=json&limit=1`, {
+      headers: { 'User-Agent': 'taxi_admin' }
+    });
+    const results = await res.json();
+
+    if (results.length > 0) {
+      const lat = parseFloat(results[0].lat);
+      const lng = parseFloat(results[0].lon);
+      map.setView([lat, lng], 15);
+
+      if (currentMode === 'pickup') {
+        pickupCoord = { lat, lng };
+        if (pickupMarker) map.removeLayer(pickupMarker);
+        pickupMarker = L.marker([lat, lng], { icon: redIcon() }).addTo(map);
+      } else {
+        destCoord = { lat, lng };
+        if (destMarker) map.removeLayer(destMarker);
+        destMarker = L.marker([lat, lng], { icon: greenIcon() }).addTo(map);
+      }
+      updateCoordDisplay();
+    } else {
+      alert('Manzil topilmadi');
+    }
+  } catch (e) {
+    alert('Qidirishda xato yuz berdi');
+  }
+}
+
+function setMode(mode) {
+  currentMode = mode;
+  document.getElementById('btnPickup').className = 'mode-btn' + (mode === 'pickup' ? ' active-pickup' : '');
+  document.getElementById('btnDest').className = 'mode-btn' + (mode === 'destination' ? ' active-dest' : '');
+  updateCoordDisplay();
+}
+
+function updateCoordDisplay() {
+  const p = pickupCoord ? `📍 ${pickupCoord.lat.toFixed(4)}, ${pickupCoord.lng.toFixed(4)}` : '📍 tanlanmagan';
+  const d = destCoord ? `🚩 ${destCoord.lat.toFixed(4)}, ${destCoord.lng.toFixed(4)}` : '🚩 tanlanmagan';
+  document.getElementById('coordDisplay').textContent = `${p}   |   ${d}`;
+}
+
+function isOnline(lastSeenAt) {
+  if (!lastSeenAt) return false;
+  const diff = Date.now() - new Date(lastSeenAt).getTime();
+  return diff < 2 * 60 * 1000;
+}
+
+async function loadDrivers() {
+  const res = await fetch('/api/admin/drivers/available', { headers: { 'Authorization': 'Bearer ' + token } });
+  const data = await res.json();
+  availableDrivers = data.drivers;
+  const tbody = document.getElementById('driversTable');
+  tbody.innerHTML = data.drivers.map(d => `
+    <tr><td>${d.name}</td><td>${d.phone}</td><td>${d.carNumber || '-'}</td><td>${isOnline(d.lastSeenAt) ? '🟢' : '⚪'}</td></tr>
+  `).join('');
+}
+
+async function loadAllUsers() {
+  const res = await fetch('/api/admin/users', { headers: { 'Authorization': 'Bearer ' + token } });
+  const data = await res.json();
+  const tbody = document.getElementById('allUsersTable');
+  tbody.innerHTML = data.users.map(u => `
+    <tr>
+      <td>${u.name}</td><td>${u.phone}</td><td>${u.role}</td>
+      <td>${u.carNumber || '-'}</td><td>${isOnline(u.lastSeenAt) ? '🟢' : '⚪'}</td>
+    </tr>
+  `).join('');
+}
+
+async function loadRides() {
+  const res = await fetch('/api/admin/rides/active', { headers: { 'Authorization': 'Bearer ' + token } });
+  const data = await res.json();
+  const tbody = document.getElementById('ridesTable');
+  tbody.innerHTML = data.rides.map(r => {
+    const driverOptions = availableDrivers.map(d => `<option value="${d._id}">${d.name}</option>`).join('');
+    return `
+    <tr>
+      <td>${r.rider ? r.rider.name + ' (' + r.rider.phone + ')' : 'Noma\'lum'}</td>
+      <td>${r.pickupText || '-'}</td>
+      <td>${r.destinationText || '-'}</td>
+      <td>${r.price} so'm</td>
+      <td><span class="status ${r.status}">${r.status}</span></td>
+      <td>${r.driver ? r.driver.name : `
+        <div class="driver-select">
+          <select id="sel_${r._id}"><option value="">Tanlang</option>${driverOptions}</select>
+          <button class="btn-small" onclick="assignDriver('${r._id}')">Biriktirish</button>
+        </div>
+      `}</td>
+    </tr>
+  `;
+  }).join('');
+}
+
+async function createRide() {
+  const riderPhone = document.getElementById('riderPhone').value.trim();
+  const pickupText = document.getElementById('pickupText').value.trim();
+  const destinationText = document.getElementById('destText').value.trim();
+
+  if (!pickupCoord || !destCoord) {
+    document.getElementById('createMsg').textContent = 'Iltimos, xaritada qayerdan va qayerga nuqtalarini bosing';
+    return;
+  }
+
+  const res = await fetch('/api/admin/rides/create', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+    body: JSON.stringify({
+      riderPhone,
+      pickupLat: pickupCoord.lat, pickupLng: pickupCoord.lng, pickupText,
+      destLat: destCoord.lat, destLng: destCoord.lng, destinationText
+    })
+  });
+  const data = await res.json();
+  document.getElementById('createMsg').textContent = data.message;
+
+  if (res.ok) {
+    document.getElementById('riderPhone').value = '';
+    document.getElementById('pickupText').value = '';
+    document.getElementById('destText').value = '';
+    if (pickupMarker) map.removeLayer(pickupMarker);
+    if (destMarker) map.removeLayer(destMarker);
+    pickupCoord = null;
+    destCoord = null;
+    setMode('pickup');
+    loadRides();
+  }
+}
+
+async function assignDriver(rideId) {
+  const select = document.getElementById('sel_' + rideId);
+  const driverId = select.value;
+  if (!driverId) {
+    alert('Iltimos, haydovchi tanlang');
+    return;
+  }
+
+  await fetch('/api/admin/rides/' + rideId + '/assign', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+    body: JSON.stringify({ driverId })
+  });
+  loadDrivers();
+  loadRides();
+}
+
+async function init() {
+  await loadDrivers();
+  await loadRides();
+  await loadAllUsers();
+}
+
+init();
+setInterval(init, 6000);
+</script>
+</body>
+</html>

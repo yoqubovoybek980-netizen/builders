@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<title>Taxi Admin/Operator</title>
+<style>
+  * { box-sizing: border-box; font-family: Arial, sans-serif; }
+  body { display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; background: #f0f0f0; }
+  .box { background: white; padding: 30px; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); width: 320px; }
+  h2 { text-align: center; color: #333; }
+  input { width: 100%; padding: 10px; margin: 8px 0; border: 1px solid #ccc; border-radius: 8px; }
+  button { width: 100%; padding: 12px; background: #f5a623; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; margin-top: 10px; }
+  button:hover { background: #e09612; }
+  .error { color: red; font-size: 14px; text-align: center; margin-top: 8px; }
+</style>
+</head>
+<body>
+  <div class="box">
+    <h2>🚕 Taxi Panel</h2>
+    <form id="loginForm" onsubmit="login(event)">
+      <input type="text" id="phone" name="username" autocomplete="username" placeholder="Telefon raqam (+998...)">
+      <input type="password" id="password" name="password" autocomplete="current-password" placeholder="Parol">
+      <button type="submit">Kirish</button>
+    </form>
+    <div class="error" id="error"></div>
+  </div>
+
+<script>
+(function checkExisting() {
+  const token = localStorage.getItem('token');
+  const role = localStorage.getItem('role');
+  if (token && role) {
+    if (role === 'admin') window.location.href = '/admin/dashboard.html';
+    else if (role === 'operator') window.location.href = '/admin/operator.html';
+  }
+})();
+
+async function login(event) {
+  event.preventDefault();
+  const phone = document.getElementById('phone').value.trim();
+  const password = document.getElementById('password').value.trim();
+  const errorDiv = document.getElementById('error');
+  errorDiv.textContent = '';
+
+  try {
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone, password })
+    });
+    const data = await res.json();
+
+    if (res.ok) {
+      if (data.user.role !== 'admin' && data.user.role !== 'operator') {
+        errorDiv.textContent = 'Sizda ruxsat yo\'q (faqat admin/operator)';
+        return;
+      }
+      localStorage.setItem('token', data.token);
+      localStorage.setItem('role', data.user.role);
+      localStorage.setItem('name', data.user.name);
+
+      if (data.user.role === 'admin') {
+        window.location.href = '/admin/dashboard.html';
+      } else {
+        window.location.href = '/admin/operator.html';
+      }
+    } else {
+      errorDiv.textContent = data.message || 'Xato';
+    }
+  } catch (err) {
+    errorDiv.textContent = 'Server bilan bog\'lanishda xato';
+  }
+}
+</script>
+</body>
+</html>

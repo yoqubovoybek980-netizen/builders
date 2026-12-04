@@ -1,0 +1,5 @@
+node_modules/
+logs/
+build/
+.dart_tool/
+.DS_Store

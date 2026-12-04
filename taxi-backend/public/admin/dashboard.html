@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<title>Admin Dashboard</title>
+<style>
+  * { box-sizing: border-box; font-family: Arial, sans-serif; }
+  body { margin: 0; background: #f5f5f5; }
+  header { background: #f5a623; padding: 15px 20px; display: flex; justify-content: space-between; align-items: center; }
+  header h2 { margin: 0; }
+  header button { padding: 8px 16px; border: none; border-radius: 6px; cursor: pointer; background: white; }
+  .container { padding: 20px; max-width: 1100px; margin: 0 auto; }
+  .cards { display: flex; gap: 15px; flex-wrap: wrap; margin-bottom: 25px; }
+  .card { background: white; padding: 18px; border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,0.1); flex: 1; min-width: 140px; text-align: center; }
+  .card .num { font-size: 26px; font-weight: bold; color: #f5a623; }
+  .card .label { font-size: 13px; color: #666; margin-top: 4px; }
+  .section { background: white; border-radius: 10px; padding: 18px; margin-bottom: 20px; box-shadow: 0 1px 4px rgba(0,0,0,0.1); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 8px; border-bottom: 1px solid #eee; font-size: 14px; }
+  th { color: #666; }
+  .badge { padding: 3px 8px; border-radius: 6px; font-size: 12px; color: white; }
+  .rider { background: #4a90d9; }
+  .driver { background: #27ae60; }
+  .admin { background: #8e44ad; }
+  .operator { background: #16a085; }
+  .blocked { color: red; font-size: 12px; }
+  .btn-small { padding: 4px 10px; border: none; border-radius: 6px; cursor: pointer; font-size: 12px; }
+  .btn-block { background: #e74c3c; color: white; }
+  .btn-unblock { background: #27ae60; color: white; }
+  .price-row { display: flex; align-items: center; gap: 10px; }
+  .price-row input { padding: 8px; width: 120px; border: 1px solid #ccc; border-radius: 6px; }
+  .price-row button { padding: 8px 16px; background: #f5a623; border: none; border-radius: 6px; cursor: pointer; }
+  .add-row input, .add-row select { padding: 8px; margin: 4px; border: 1px solid #ccc; border-radius: 6px; }
+  .add-row button { padding: 8px 16px; background: #f5a623; border: none; border-radius: 6px; cursor: pointer; }
+</style>
+</head>
+<body>
+<header>
+  <h2>🚕 Admin Dashboard</h2>
+  <button onclick="logout()">Chiqish</button>
+</header>
+
+<div class="container">
+  <div class="cards" id="statsCards"></div>
+
+  <div class="section add-row">
+    <h3>Yangi haydovchi/operator qo'shish</h3>
+    <input type="text" id="newName" placeholder="Ism">
+    <input type="text" id="newPhone" placeholder="Telefon">
+    <input type="password" id="newPassword" placeholder="Parol">
+    <select id="newRole">
+      <option value="driver">Haydovchi</option>
+      <option value="operator">Operator</option>
+      <option value="admin">Admin</option>
+    </select>
+    <input type="text" id="newCarNumber" placeholder="Mashina raqami (haydovchi uchun)">
+    <input type="text" id="adminKey" placeholder="Admin kaliti">
+    <button onclick="createStaffUser()">Qo'shish</button>
+    <div id="createMsg"></div>
+  </div>
+
+  <div class="section">
+    <h3>Narx sozlamasi (so'm/km)</h3>
+    <div class="price-row">
+      <input type="number" id="priceInput" placeholder="2000">
+      <button onclick="updatePrice()">Saqlash</button>
+      <span id="priceMsg"></span>
+    </div>
+  </div>
+
+  <div class="section">
+    <h3>Muhim joy qo'shish (xaritada ko'rinadi)</h3>
+    <input type="text" id="lmName" placeholder="Nomi (masalan: 19-maktab)">
+    <select id="lmCategory">
+      <option value="school">Maktab</option>
+      <option value="government">Hokimiyat</option>
+      <option value="hospital">Shifoxona</option>
+      <option value="market">Bozor</option>
+      <option value="mosque">Masjid</option>
+      <option value="other">Boshqa</option>
+    </select>
+    <input type="text" id="lmLat" placeholder="Lat (masalan: 39.7691)">
+    <input type="text" id="lmLng" placeholder="Lng (masalan: 64.4207)">
+    <button onclick="addLandmark()">Qo'shish</button>
+    <div id="lmMsg"></div>
+    <table style="margin-top:12px;">
+      <thead><tr><th>Nomi</th><th>Turi</th><th>Koordinata</th><th>Amal</th></tr></thead>
+      <tbody id="landmarksTable"></tbody>
+    </table>
+  </div>
+
+  <div class="section">
+    <h3>Foydalanuvchilar</h3>
+    <table>
+      <thead>
+        <tr><th>Ism</th><th>Telefon</th><th>Rol</th><th>Mashina</th><th>Online</th><th>Holat</th><th>Amal</th></tr>
+      </thead>
+      <tbody id="usersTable"></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+const token = localStorage.getItem('token');
+if (!token || localStorage.getItem('role') !== 'admin') {
+  window.location.href = '/admin/index.html';
+}
+
+function logout() {
+  localStorage.clear();
+  window.location.href = '/admin/index.html';
+}
+
+async function loadStats() {
+  const res = await fetch('/api/admin/stats', { headers: { 'Authorization': 'Bearer ' + token } });
+  const data = await res.json();
+  const cards = document.getElementById('statsCards');
+  cards.innerHTML = `
+    <div class="card"><div class="num">${data.totalUsers}</div><div class="label">Jami foydalanuvchi</div></div>
+    <div class="card"><div class="num">${data.totalRiders}</div><div class="label">Yo'lovchilar</div></div>
+    <div class="card"><div class="num">${data.totalDrivers}</div><div class="label">Haydovchilar</div></div>
+    <div class="card"><div class="num">${data.totalRides}</div><div class="label">Jami buyurtma</div></div>
+    <div class="card"><div class="num">${data.completedRides}</div><div class="label">Yakunlangan</div></div>
+    <div class="card"><div class="num">${data.activeRides}</div><div class="label">Faol</div></div>
+  `;
+}
+
+async function loadSettings() {
+  const res = await fetch('/api/admin/settings', { headers: { 'Authorization': 'Bearer ' + token } });
+  const data = await res.json();
+  document.getElementById('priceInput').value = data.settings.pricePerKm;
+}
+
+async function updatePrice() {
+  const price = parseInt(document.getElementById('priceInput').value);
+  const res = await fetch('/api/admin/settings', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+    body: JSON.stringify({ pricePerKm: price })
+  });
+  const data = await res.json();
+  document.getElementById('priceMsg').textContent = data.message;
+  setTimeout(() => document.getElementById('priceMsg').textContent = '', 2000);
+}
+
+async function createStaffUser() {
+  const name = document.getElementById('newName').value.trim();
+  const phone = document.getElementById('newPhone').value.trim();
+  const password = document.getElementById('newPassword').value.trim();
+  const role = document.getElementById('newRole').value;
+  const carNumber = document.getElementById('newCarNumber').value.trim();
+  const adminTokenKey = document.getElementById('adminKey').value.trim();
+
+  const res = await fetch('/api/auth/register-admin', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, phone, password, role, carNumber, adminTokenKey })
+  });
+  const data = await res.json();
+  document.getElementById('createMsg').textContent = data.message;
+
+  if (res.ok) {
+    document.getElementById('newName').value = '';
+    document.getElementById('newPhone').value = '';
+    document.getElementById('newPassword').value = '';
+    document.getElementById('adminKey').value = '';
+    loadUsers();
+  }
+}
+
+function isOnline(lastSeenAt) {
+  if (!lastSeenAt) return false;
+  const diff = Date.now() - new Date(lastSeenAt).getTime();
+  return diff < 2 * 60 * 1000;
+}
+
+async function loadUsers() {
+  const res = await fetch('/api/admin/users', { headers: { 'Authorization': 'Bearer ' + token } });
+  const data = await res.json();
+  const tbody = document.getElementById('usersTable');
+  tbody.innerHTML = data.users.map(u => `
+    <tr>
+      <td>${u.name}</td>
+      <td>${u.phone}</td>
+      <td><span class="badge ${u.role}">${u.role}</span></td>
+      <td>${u.carNumber || '-'}</td>
+      <td>${isOnline(u.lastSeenAt) ? '🟢 Online' : '⚪ Offline'}</td>
+      <td>${u.isBlocked ? '<span class="blocked">Bloklangan</span>' : 'Faol'}</td>
+      <td>
+        ${u.isBlocked
+          ? `<button class="btn-small btn-unblock" onclick="toggleBlock('${u._id}', false)">Blokdan chiqarish</button>`
+          : `<button class="btn-small btn-block" onclick="toggleBlock('${u._id}', true)">Bloklash</button>`}
+      </td>
+    </tr>
+  `).join('');
+}
+
+async function toggleBlock(id, blocked) {
+  await fetch('/api/admin/users/' + id + '/block', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+    body: JSON.stringify({ blocked })
+  });
+  loadUsers();
+}
+
+async function loadLandmarks() {
+  const res = await fetch('/api/landmarks');
+  const data = await res.json();
+  const tbody = document.getElementById('landmarksTable');
+  tbody.innerHTML = data.landmarks.map(l => `
+    <tr>
+      <td>${l.name}</td>
+      <td>${l.category}</td>
+      <td>${l.lat.toFixed(4)}, ${l.lng.toFixed(4)}</td>
+      <td><button class="btn-small btn-block" onclick="deleteLandmark('${l._id}')">O'chirish</button></td>
+    </tr>
+  `).join('');
+}
+
+async function addLandmark() {
+  const name = document.getElementById('lmName').value.trim();
+  const category = document.getElementById('lmCategory').value;
+  const lat = parseFloat(document.getElementById('lmLat').value);
+  const lng = parseFloat(document.getElementById('lmLng').value);
+
+  if (!name || isNaN(lat) || isNaN(lng)) {
+    document.getElementById('lmMsg').textContent = 'Barcha maydonlarni to\'ldiring';
+    return;
+  }
+
+  const res = await fetch('/api/landmarks', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+    body: JSON.stringify({ name, category, lat, lng })
+  });
+  const data = await res.json();
+  document.getElementById('lmMsg').textContent = data.message;
+
+  if (res.ok) {
+    document.getElementById('lmName').value = '';
+    document.getElementById('lmLat').value = '';
+    document.getElementById('lmLng').value = '';
+    loadLandmarks();
+  }
+}
+
+async function deleteLandmark(id) {
+  await fetch('/api/landmarks/' + id, {
+    method: 'DELETE',
+    headers: { 'Authorization': 'Bearer ' + token }
+  });
+  loadLandmarks();
+}
+
+loadStats();
+loadSettings();
+loadUsers();
+loadLandmarks();
+setInterval(loadStats, 10000);
+</script>
+</body>
+</html>
